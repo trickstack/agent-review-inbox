@@ -365,6 +365,13 @@ def turn(sid, *assistant):
     review.track({**ev, "hook_event_name": "UserPromptSubmit", "prompt": "go"}, False)
     review.track({**ev, "hook_event_name": "Stop"}, False)
     return {s["sid"]: s for s in review.sessions()["sessions"]}.get(sid)
+review.track({"session_id": "b-click", "hook_event_name": "SessionStart", "cwd": tmp}, False)  # clicking a session in the app
+assert not os.path.exists(review.session_path("b-click"))
+# a card is named by the human's words, not the notices the app puts in their slot or in front of them
+for p in ("<task-notification> <task-id>x</task-id>", '<artifact-view-context artifact="7d">page</artifact-view-context>\n\nfix the header'):
+    review.track({"session_id": "b-name", "hook_event_name": "UserPromptSubmit", "cwd": tmp, "prompt": p}, False)
+assert json.load(open(review.session_path("b-name")))["prompt"] == "fix the header"
+os.remove(review.session_path("b-name"))
 fin = turn("b-done", [{"type": "text", "text": "Committed 1a2b3c, tests pass."},
                       {"type": "tool_use", "name": "mcp__ccd_turn__wrap_up", "input": {"recap": "Shipped."}}])
 assert fin["done"] and not fin["asks"], fin

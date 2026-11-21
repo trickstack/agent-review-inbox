@@ -1037,7 +1037,7 @@ def respond(ev):
 SESSIONS = os.path.join(DIR, ".sessions")
 
 
-INJECTED = ("<task-notification", "<agent-message", "<system-reminder", "<command-", "<local-command", "[system notification", "[subagent hand-back]",
+INJECTED = ("<task-notification", "<artifact-view-context", "<agent-message", "<system-reminder", "<command-", "<local-command", "[system notification", "[subagent hand-back]",
             "another claude session sent a message", "[artifact comment")
 
 
@@ -1045,8 +1045,14 @@ def injected(prompt):
     """Prompts the harness puts in the human's slot (background-task and subagent notices, hand-backs): never the human's
     chat answer, so they close no question and don't move the 'previous message' mark. A human message the app prefixes
     with a <system-reminder> block (e.g. "started without a project folder") is still the human's: judge what follows it."""
-    text = re.sub(r"(?s)<system-reminder>.*?</system-reminder>", "", prompt or "").strip()
+    text = human_text(prompt)
     return not text or text.lower().startswith(INJECTED)
+
+
+def human_text(prompt):
+    """The prompt without the blocks the app puts in front of the human's words (a <system-reminder>, the
+    <artifact-view-context> of an artifact they had open)."""
+    return re.sub(r"(?s)<(system-reminder|artifact-view-context)\b.*?</\1>", "", prompt or "").strip()
 GONE_MIN = 60  # an idle session with nothing in the inbox drops off the page after this long (no SessionEnd if it crashed)
 DONE_S = 120  # a session that finished (asked nothing, nothing open) shows "done" this long, then leaves the board
 
@@ -1065,6 +1071,8 @@ def track(ev, blocked):
         if os.path.exists(path):
             os.remove(path)
         return
+    if name == "SessionStart" and not os.path.exists(path):  # opening or clicking a session in the app isn't activity: a prompt puts it on the board
+        return
     try:
         with open(path, encoding="utf-8") as f:
             s = json.load(f)
@@ -1078,8 +1086,8 @@ def track(ev, blocked):
         if not s.get("busy"):
             s["turn"] = time.time()
         s["busy"] = True
-        prompt = " ".join((ev.get("prompt") or "").split())[:80]
-        if prompt and not prompt.startswith("/") and not s.get("prompt"):  # the card's name when the app's isn't known
+        prompt = "" if injected(ev.get("prompt")) else " ".join(human_text(ev.get("prompt")).split())[:80]
+        if prompt and not prompt.startswith("/") and s.get("prompt", "<").startswith("<"):  # the card's name when the app's isn't known (an old card may hold a harness notice)
             s["prompt"] = prompt
         s["asks"], s["done"] = "", False
     elif name == "SessionStart":
@@ -1189,7 +1197,7 @@ def sessions():
             if busy:
                 s["asks"], s["done"] = "", False
         s["done"] = s.get("done") and not mine_open and not running  # an item posted after its turn ended still needs you
-        out.append({**s, "name": a.get("name") or s.get("prompt") or "", "open": len(mine_open),
+        out.append({**s, "name": a.get("name") or ("" if injected(s.get("prompt")) else s.get("prompt")) or "", "open": len(mine_open),
                     "waiting": any(waiting(i["id"]) for i in mine_open),
                     "subagents": subs})
     return {"now": now, "warm_min": WARM_MIN, "sessions": out}
